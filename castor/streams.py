@@ -8,6 +8,7 @@ from collections import Counter, deque
 
 from . import rtcm3
 from .geo import ecef_to_llh
+from .legacy import LegacyConverter
 
 log = logging.getLogger("castor")
 
@@ -28,8 +29,11 @@ class Subscriber:
 class Stream:
     """Fan-out hub for one reference station."""
 
-    def __init__(self, name: str, lat: float = 0.0, lon: float = 0.0, height: float = 0.0):
+    def __init__(self, name: str, lat: float = 0.0, lon: float = 0.0, height: float = 0.0,
+                 legacy: bool = False):
         self.name = name
+        # optional MSM -> 1004/1012 conversion for older receivers
+        self.converter: LegacyConverter | None = LegacyConverter() if legacy else None
         self.cfg_lat, self.cfg_lon, self.cfg_height = lat, lon, height
         self.framer = rtcm3.Framer()
         self.subscribers: set[Subscriber] = set()
@@ -70,6 +74,8 @@ class Stream:
         self.source_agent = agent
         self.connected_at = time.time()
         self.framer = rtcm3.Framer()
+        if self.converter:
+            self.converter = LegacyConverter()
         log.info("[%s] source online: %s %s", self.name, desc, agent)
         for sub in list(self.subscribers):
             sub.stream_state(self, True)
@@ -107,6 +113,19 @@ class Stream:
                     self.station_llh = ecef_to_llh(info.x, info.y, info.z)
             elif mt == 1033:
                 self.has_1033 = True
+        if self.converter:
+            # insert the converted legacy frames right after the epoch they belong to;
+            # the relayed bytes are then the re-framed stream
+            out: list[bytes] = []
+            for f in frames:
+                before, after = self.converter.feed(f)
+                out += before
+                out.append(f)
+                out += after
+            frames = out
+            data = b"".join(out)
+            if not data:
+                return
         for sub in list(self.subscribers):
             try:
                 sub.deliver(self, data, frames)
@@ -136,6 +155,8 @@ class Stream:
             "lon": pos[1] if pos else None,
             "position_from": "RTCM 1005/1006" if self.station_llh else ("config" if pos else ""),
             "messages": dict(sorted(self.message_counts.items())),
+            "converted": dict(sorted(self.converter.counts.items())) if self.converter else {},
+            "glonass_no_channel": sorted(self.converter.skipped_no_fcn) if self.converter else [],
             "frames": self.framer.frames,
             "crc_errors": self.framer.crc_errors,
             "subscribers": len(self.subscribers),

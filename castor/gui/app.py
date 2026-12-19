@@ -387,11 +387,20 @@ class MainWindow(QMainWindow):
                 pos = f"{s['lat']:.6f}, {s['lon']:.6f}" if s.get("lat") is not None else (
                     f"{m.latitude:.6f}, {m.longitude:.6f}" if (m.latitude or m.longitude) else "")
                 msgs = s.get("messages", {})
+                conv = s.get("converted", {})
                 msg_txt = " ".join(f"{k}" for k in msgs if k)
+                if conv:
+                    msg_txt += "  + " + " ".join(f"{k}*" for k in conv)
                 rovers = per_mount.get(m.name, 0) + per_base.get(m.name, 0)
                 vals = [m.name, kind, status, src, s.get("station_id") or "", pos,
                         f"{s.get('rate_bps', 0):.0f} bit/s" if s.get("online") else "", rovers, msg_txt]
                 tip = "\n".join(f"{k} {describe(k)}: {v}" for k, v in msgs.items())
+                if conv:
+                    tip += "\n\n* converted from MSM by Castor:\n" + "\n".join(
+                        f"{k} {describe(k)}: {v}" for k, v in conv.items())
+                if s.get("glonass_no_channel"):
+                    tip += ("\n\nGLONASS satellites left out of 1012 until their channel number is known "
+                            "(base needs MSM5/7 or 1020): " + ", ".join(f"R{x:02d}" for x in s["glonass_no_channel"]))
             set_row(t, r, vals, self.icons[color], m.name)
             t.item(r, 8).setToolTip(tip)
 

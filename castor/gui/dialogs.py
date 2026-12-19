@@ -203,6 +203,15 @@ class MountDialog(_Base):
         self.hgt = spin(-1000, 9000, m.height, 3, " m")
         f.addRow("Latitude:", self.lat); f.addRow("Longitude:", self.lon); f.addRow("Ellipsoid height:", self.hgt)
         v.addWidget(pos)
+        self.legacy = QCheckBox("Add legacy RTCM 1004/1012 for older receivers (converted from MSM)")
+        self.legacy.setChecked(m.legacy_obs)
+        self.legacy.setToolTip(
+            "Older receivers (e.g. NavCom/John Deere Sapphire SF-3040/SF-3050) only understand the legacy\n"
+            "GPS 1004 and GLONASS 1012 messages, while modern bases often send only MSM (1074-1077, 1084-1087).\n"
+            "Castor converts each epoch and adds 1004/1012 to this base's stream, unless the base already\n"
+            "sends them.  Use the 'RTCM 3 legacy' message profile for those rovers so they don't also get MSM.\n"
+            "GLONASS needs channel numbers: the base must send MSM5/MSM7 or GLONASS ephemerides (1020).")
+        v.addWidget(self.legacy)
         self.source.currentIndexChanged.connect(lambda i: self.src_pages.setCurrentIndex(i))
         self.src_pages.setCurrentIndex(self.source.currentIndex())
         return w
@@ -365,6 +374,7 @@ class MountDialog(_Base):
                 m.serial_port = self.s_port.currentText().strip()
                 m.baudrate = int(self.s_baud.currentText() or 115200)
             m.latitude, m.longitude, m.height = self.lat.value(), self.lon.value(), self.hgt.value()
+            m.legacy_obs = self.legacy.isChecked()
         else:
             m.members = [self.members.item(i).data(Qt.UserRole) for i in range(self.members.count())
                          if self.members.item(i).checkState() == Qt.Checked]

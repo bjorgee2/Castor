@@ -18,6 +18,7 @@ equipment, for example near John Deere receivers.
 | **iMAX** | Each rover is served by the nearest online base of the network, based on its GGA position. Switching uses hysteresis and happens on RTCM frame boundaries. Fails over automatically when a base drops; optional maximum distance |
 | **MAC (built-in)** | A network RTK engine after the published Master-Auxiliary Concept (Euler et al., ION GPS 2001). It fixes the carrier-phase ambiguities between your bases and sends each rover its nearest base plus the ionospheric and geometric correction differences of the surrounding bases (RTCM 1014–1017). GPS only |
 | **MAC / VRS (external engine)** | Optionally, every rover gets its own connection to an external network processing engine. Its GGA is forwarded and the MAC or VRS stream is relayed back. If the engine is down, rovers fall back to the nearest base |
+| **Legacy conversion** | Converts a base's MSM observations (GPS 1074–1077, GLONASS 1084–1087) into the legacy 1004/1012 messages that older receivers need, such as NavCom/John Deere Sapphire SF-3040/SF-3050 |
 | **Message profiles** | Filter what each mountpoint/output sends (John Deere StarFire, RTCM 3 legacy, MSM only, custom list); add an RTCM 1033 descriptor if the base lacks one |
 | **Outputs** | Push a base's corrections to a serial port (radio modem), a TCP host, a listening TCP port or another caster. Optionally pipe them through an external converter program first |
 | **Operations** | Live status of bases (station ID, position from 1005/1006, data rate, message types) and rovers (position, fix, serving base, distance). Users have per-mountpoint access and connection limits. Changes apply live without dropping unaffected connections. Headless/systemd mode |
@@ -125,8 +126,25 @@ Requirements and limitations:
   send 1033, fill in *Add RTCM 1033 if missing*.
 * **Radios / bases**: *Outputs → Add John Deere output…* sends a base's filtered RTCM 3 stream
   to a serial port (e.g. a 450/900 MHz radio modem) or a TCP bridge.
-* **NCT**: Deere's own base-to-rover format (NCT) is proprietary and its specification is not
-  published, so Castor cannot generate it.  If you have a converter program that reads RTCM 3
+* **Older receivers (MSM-only bases)**: receivers such as the NavCom/Deere Sapphire (SF-3040,
+  SF-3050) only accept the legacy RTCM 3 observations 1001–1012, not MSM.  If your base sends only
+  MSM, tick *Add legacy RTCM 1004/1012 for older receivers* on the base's mountpoint, and give
+  those rovers (or their radio output) the **RTCM 3 legacy (1004/1012)** profile.  Castor converts
+  every epoch, keeping the carrier phase continuous.  It skips a constellation the base already
+  sends in legacy form.  GLONASS needs each satellite's frequency channel number, which MSM5/MSM7
+  carry and MSM4/MSM6 don't: with MSM4/6, also enable GLONASS ephemerides (1020) on the base.
+  GLONASS satellites are left out until their channel number is known.  The Mountpoints tab marks
+  converted messages with `*`.
+* **Network RTK**: the NavCom manuals list no support for the MAC (1014–1017) or VRS network
+  messages, so serve these receivers from a single-base or iMAX mountpoint.
+* **NTRIP settings on NavCom/Deere receivers** (`[NTRIPCONFIG]`): Basic and Digest
+  authentication both work, because Castor answers with `WWW-Authenticate: Basic` and the receiver
+  falls back.  For iMAX mountpoints set *NMEA GGA* to ON.  Don't give a mountpoint the sourcetable
+  format `NCT`.  Receivers take that to mean Deere's StarFire caster and ignore the user name and
+  password, so Castor refuses that setting.  For GLONASS fixes from a non-NavCom base, set
+  `[3RDPARTYRTKGLONASS] ON,<brand of your base>`.
+* **NCT**: Deere's own base-to-rover format (NCT: 0x5B/0x5C/0x5E, NCT62) is proprietary.  Even
+  the receiver reference manuals don't give its layout, so Castor cannot generate it.  If you have a converter program that reads RTCM 3
   on stdin and writes NCT (or any other format) on stdout, set the output's format to
   *External converter* and enter its command.  Castor starts it, feeds it, restarts it if it
   crashes and sends its output.
@@ -182,5 +200,5 @@ real GPS data from GSI stations 0759 and 3040 (RINEX files from the RTKLIB test 
 
 Layout: `castor/rtcm3.py` (framing, CRC-24Q, 1005/1006/1033), `castor/server.py` (protocol,
 mountpoints, network sessions), `castor/streams.py` (fan-out, filters), `castor/sources.py`,
-`castor/outputs.py`, `castor/gui/`, `castor/macnet.py` (MAC mountpoints) and `castor/gnss/`
+`castor/outputs.py`, `castor/legacy.py` (MSM → 1004/1012), `castor/gui/`, `castor/macnet.py` (MAC mountpoints) and `castor/gnss/`
 (ephemerides, observation decoding/encoding, geometry, LAMBDA, the MAC engine, simulator).

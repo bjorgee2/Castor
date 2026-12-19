@@ -157,6 +157,8 @@ class Mount:
     engine_mount: str = ""
     engine_user: str = ""
     engine_password: str = ""
+    # ---- single base: add legacy 1004/1012 converted from MSM (for older receivers)
+    legacy_obs: bool = False
     # ---- message profile applied to everything leaving this mount
     profile: str = PROFILE_ALL
     custom_messages: list[int] = field(default_factory=list)
@@ -274,6 +276,10 @@ class Config:
                 problems.append(f"{m.name}: host is required")
             elif m.source == SRC_SERIAL and not m.serial_port:
                 problems.append(f"{m.name}: serial port is required")
+            if m.format.strip().upper().startswith("NCT"):
+                problems.append(f"{m.name}: sourcetable format 'NCT' makes NavCom/John Deere receivers "
+                                "assume a StarFire caster and ignore your user name and password; "
+                                "use e.g. 'RTCM 3.3'")
         for o in self.outputs:
             if self.mount(o.mount) is None:
                 problems.append(f"Output {o.name}: mountpoint {o.mount!r} does not exist")

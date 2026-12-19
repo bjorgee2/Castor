@@ -426,7 +426,7 @@ class Caster:
             if nm.mac:
                 nm.mac.attach()
             return
-        st = Stream(m.name, m.latitude, m.longitude, m.height)
+        st = Stream(m.name, m.latitude, m.longitude, m.height, legacy=m.legacy_obs)
         self.streams[m.name] = st
         if m.source != C.SRC_PUSH:
             ps = PullSource(m, st)
@@ -603,7 +603,10 @@ class Caster:
             lat, lon = pos if pos else (m.latitude, m.longitude)
             fd = m.format_details
             if not fd and not m.is_network and (st := self.streams.get(m.name)):
-                fd = ",".join(f"{mt}({max(1, cnt)})" for mt, cnt in list(st.message_counts.items())[:20])
+                msgs = dict(st.message_counts)
+                if st.converter:
+                    msgs.update({mt: n for mt, n in st.converter.counts.items() if mt not in msgs})
+                fd = ",".join(f"{mt}({max(1, cnt)})" for mt, cnt in list(msgs.items())[:20])
             ident = (m.description or m.name).replace(";", ",")
             auth = "B" if m.require_auth else "N"
             rows.append(f"STR;{m.name};{ident};{m.format};{fd};{carrier};{m.nav_system};"

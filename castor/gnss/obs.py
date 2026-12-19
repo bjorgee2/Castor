@@ -232,6 +232,7 @@ class ObsDecoder:
         self.last: dict[int, tuple[float, int, int]] = {}  # prn -> (tow, lock1, lock2)
         self.gap_s = gap_s
         self.station_id: int | None = None
+        self.msm_tow: float | None = None   # last GPS MSM epoch: 1004s are then ignored
 
     def feed(self, frame: bytes) -> list[Epoch]:
         mt = rtcm3.message_type(frame)
@@ -239,7 +240,11 @@ class ObsDecoder:
             return []
         out = []
         p = rtcm3.payload_of(frame)
-        if mt == 1004 or mt in MSM_GPS:
+        if mt in MSM_GPS:
+            self.msm_tow = rtcm3.getbitu(p, 24, 30) * 0.001
+        use_1004 = mt == 1004 and (self.msm_tow is None or abs(
+            (rtcm3.getbitu(p, 24, 30) * 0.001 - self.msm_tow + 302400) % 604800 - 302400) > 30)
+        if use_1004 or mt in MSM_GPS:
             sta, tow, sync, sats = _decode_1004(p) if mt == 1004 else _decode_msm(p, mt)
             self.station_id = sta
             if self.pending is not None and abs(self.pending.tow - tow) > 1e-6:
