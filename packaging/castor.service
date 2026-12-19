@@ -1,0 +1,21 @@
+# Headless caster as a system service.
+#   sudo cp packaging/castor.service /etc/systemd/system/
+#   sudo systemctl enable --now castor
+# Edit the config with the GUI (File is /etc/castor/config.json here) and run
+#   sudo systemctl reload castor        # applies changes without dropping rovers
+[Unit]
+Description=Castor NTRIP caster
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=castor
+Group=dialout
+ExecStart=/opt/castor/venv/bin/castor --headless --config /etc/castor/config.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

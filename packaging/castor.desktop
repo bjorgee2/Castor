@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Castor NTRIP Caster
+GenericName=NTRIP Caster
+Comment=Serve GNSS RTK corrections: single base, iMAX, MAC and VRS
+Exec=castor
+Icon=castor
+Terminal=false
+Categories=Network;Science;Geography;
+Keywords=NTRIP;RTK;GNSS;GPS;RTCM;caster;

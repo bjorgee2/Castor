@@ -110,7 +110,7 @@ class PullSource:
                     if data:
                         loop.call_soon_threadsafe(self.stream.feed, data)
             except Exception as exc:
-                loop.call_soon_threadsafe(lambda: done.done() or done.set_exception(exc))
+                loop.call_soon_threadsafe(lambda e=exc: done.done() or done.set_exception(e))
                 return
             loop.call_soon_threadsafe(lambda: done.done() or done.set_result(None))
 

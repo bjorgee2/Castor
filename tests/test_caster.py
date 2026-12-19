@@ -291,3 +291,28 @@ async def test_outputs_tcp_server_and_external_converter(tmp_path):
         rw.close()
     finally:
         await c.stop()
+
+
+async def test_rover_waiting_for_base_gets_assigned(caster):
+    r, w, _ = await rover(caster.port, "NET", gga=make_gga(44.9, -93.0))
+    await asyncio.sleep(0.1)
+    client = next(iter(caster.clients))
+    assert client.base is None
+    sw = (await source_v1(caster.port, "NORTH"))[1]
+    sw.write(base_frames("NORTH"))
+    await sw.drain()
+    await asyncio.sleep(2.5)
+    assert client.base is not None and client.base.name == "NORTH"
+    sw.close()
+    w.close()
+
+
+async def test_plain_http_clients_get_http_replies(caster):
+    r, w = await asyncio.open_connection("127.0.0.1", caster.port)
+    w.write(b"GET / HTTP/1.1\r\nUser-Agent: curl/8\r\n\r\n")
+    data = await asyncio.wait_for(r.read(65536), 3)
+    assert data.startswith(b"HTTP/1.1 200 OK") and b"STR;NORTH;" in data
+    r, w = await asyncio.open_connection("127.0.0.1", caster.port)
+    w.write(f"GET /NORTH HTTP/1.1\r\nUser-Agent: curl/8\r\nAuthorization: Basic {auth()}\r\n\r\n".encode())
+    assert (await asyncio.wait_for(r.readline(), 3)).startswith(b"HTTP/1.0 200 OK")
+    w.close()

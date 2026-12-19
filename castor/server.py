@@ -300,6 +300,11 @@ class Request:
     def ntrip2(self) -> bool:
         return "ntrip/2" in self.headers.get("ntrip-version", "").lower()
 
+    @property
+    def http_client(self) -> bool:
+        """Browsers, curl etc.: not an NTRIP agent, so answer in plain HTTP."""
+        return not self.ntrip2 and not self.headers.get("user-agent", "").upper().startswith("NTRIP")
+
     def basic_auth(self) -> tuple[str, str] | None:
         auth = self.headers.get("authorization", "")
         if not auth.lower().startswith("basic "):
@@ -333,6 +338,17 @@ class Caster:
             self._add_output(o)
         await self._listen()
         self.started_at = time.time()
+        self._maint = asyncio.get_running_loop().create_task(self._maintenance())
+
+    async def _maintenance(self) -> None:
+        """Give network rovers that are waiting for a base another chance
+        (e.g. they connected before any base had reported its position)."""
+        while True:
+            await asyncio.sleep(2)
+            for c in list(self.clients):
+                if c.network and c.base is None and c.fix is not None and not c._engine_ok:
+                    if not c.mount.engine_host or c._engine_failed:
+                        c.reselect("base became available")
 
     async def _listen(self) -> None:
         cfg = self.config
@@ -341,6 +357,8 @@ class Caster:
         log.info("Caster listening on %s:%s", cfg.listen_host, cfg.port)
 
     async def stop(self) -> None:
+        if getattr(self, "_maint", None):
+            self._maint.cancel()
         if self.server:
             self.server.close()
             self.server = None
@@ -549,10 +567,11 @@ class Caster:
 
     async def _send_sourcetable(self, writer, req: Request, status_ok: bool = True) -> None:
         table = self.sourcetable().encode()
-        if req.ntrip2:
-            await self._reply(writer, "HTTP/1.1 200 OK",
-                              {"Ntrip-Version": "Ntrip/2.0", "Content-Type": "gnss/sourcetable"},
-                              table + b"ENDSOURCETABLE\r\n")
+        if req.ntrip2 or req.http_client:
+            hdr = {"Content-Type": "gnss/sourcetable" if req.ntrip2 else "text/plain"}
+            if req.ntrip2:
+                hdr["Ntrip-Version"] = "Ntrip/2.0"
+            await self._reply(writer, "HTTP/1.1 200 OK", hdr, table + b"ENDSOURCETABLE\r\n")
         else:
             body = table + b"ENDSOURCETABLE\r\n"
             head = (f"Server: {SERVER}\r\nDate: {formatdate(usegmt=True)}\r\n"
@@ -579,7 +598,7 @@ class Caster:
         mount = self.config.mount(name)
         available = mount and mount.enabled and (name in self.streams or name in self.networks)
         if not available:
-            if req.ntrip2:
+            if req.ntrip2 or req.http_client:
                 await self._reply(writer, "HTTP/1.1 404 Not Found", close=True)
             else:
                 await self._send_sourcetable(writer, req)
@@ -601,6 +620,9 @@ class Caster:
             await self._reply(writer, "HTTP/1.1 200 OK", {
                 "Ntrip-Version": "Ntrip/2.0", "Cache-Control": "no-store, no-cache, max-age=0",
                 "Pragma": "no-cache", "Content-Type": "gnss/data", "Transfer-Encoding": "chunked"})
+        elif req.http_client:
+            await self._reply(writer, "HTTP/1.0 200 OK", {"Content-Type": "gnss/data",
+                                                          "Cache-Control": "no-store"})
         else:
             await self._reply(writer, "ICY 200 OK", body=b"\r\n")
         self.clients.add(session)
