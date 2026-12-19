@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "castor-ntrip"
 version = "1.0.0"
-description = "Easy to use NTRIP caster with a Linux desktop GUI: single base, iMAX, MAC and VRS mountpoints, radio/serial outputs"
+description = "Easy to use NTRIP caster with a Linux desktop GUI: single base, iMAX, built-in MAC network RTK and VRS mountpoints, radio/serial outputs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["PySide6>=6.5", "pyserial>=3.5"]
+dependencies = ["PySide6>=6.5", "pyserial>=3.5", "numpy>=1.22"]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-asyncio"]
+test = ["pytest", "pytest-asyncio", "pyrtcm"]
 
 [project.scripts]
 castor = "castor.__main__:main"

@@ -145,7 +145,14 @@ class Mount:
     members: list[str] = field(default_factory=list)  # single-base mounts in the network
     max_distance_km: float = 0.0     # 0 = no limit
     switch_hysteresis_km: float = 5.0
-    engine_host: str = ""            # MAC/VRS processing engine (NTRIP)
+    # built-in MAC engine (kind == MAC and no external engine)
+    aux_count: int = 3               # auxiliary stations sent to each rover
+    max_baseline_km: float = 100.0   # pairs of bases further apart are not processed
+    coord_sigma_m: float = 0.5       # how well the bases' relative coordinates are known
+    eph_source: str = ""             # extra mountpoint providing GPS ephemerides (1019)
+    network_id: int = 1
+    subnetwork_id: int = 0
+    engine_host: str = ""            # external MAC/VRS processing engine (NTRIP)
     engine_port: int = 2101
     engine_mount: str = ""
     engine_user: str = ""
@@ -257,6 +264,10 @@ class Config:
                         problems.append(f"{m.name}: member {member!r} must be a single base")
                 if not m.members and not m.engine_host:
                     problems.append(f"{m.name}: add member bases or a processing engine")
+                if m.kind == MAC and not m.engine_host and len(m.members) < 2:
+                    problems.append(f"{m.name}: the built-in MAC engine needs at least 2 bases")
+                if m.eph_source and self.mount(m.eph_source) is None:
+                    problems.append(f"{m.name}: ephemeris source {m.eph_source!r} does not exist")
             elif m.source == SRC_PUSH and not m.source_password:
                 problems.append(f"{m.name}: set a source password for the base")
             elif m.source in (SRC_NTRIP, SRC_TCP) and not m.host:

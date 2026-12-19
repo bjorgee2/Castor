@@ -7,6 +7,7 @@ equipment, for example near John Deere receivers.
 
 ![Mountpoints](docs/mounts.png)
 ![Rovers](docs/rovers.png)
+![MAC network](docs/mac.png)
 
 ## Features
 
@@ -15,7 +16,8 @@ equipment, for example near John Deere receivers.
 | **Protocols** | NTRIP 1.0 and 2.0 for both bases (SOURCE / POST, chunked) and rovers (ICY / HTTP chunked); sourcetable; HTTP Basic auth |
 | **Single base** | Base pushes to the caster, or the caster pulls from another caster, a TCP port (receiver, ser2net) or a local serial/USB receiver |
 | **iMAX** | Each rover is served by the nearest online base of the network, based on its GGA position. Switching uses hysteresis and happens on RTCM frame boundaries. Fails over automatically when a base drops; optional maximum distance |
-| **MAC / VRS** | Every rover gets its own connection to a network processing engine. Its GGA is forwarded and the MAC (1014–1017) or VRS stream is relayed back. If the engine is down, rovers fall back to the nearest base |
+| **MAC (built-in)** | A network RTK engine after the published Master-Auxiliary Concept (Euler et al., ION GPS 2001). It fixes the carrier-phase ambiguities between your bases and sends each rover its nearest base plus the ionospheric and geometric correction differences of the surrounding bases (RTCM 1014–1017). GPS only |
+| **MAC / VRS (external engine)** | Optionally, every rover gets its own connection to an external network processing engine. Its GGA is forwarded and the MAC or VRS stream is relayed back. If the engine is down, rovers fall back to the nearest base |
 | **Message profiles** | Filter what each mountpoint/output sends (John Deere StarFire, RTCM 3 legacy, MSM only, custom list); add an RTCM 1033 descriptor if the base lacks one |
 | **Outputs** | Push a base's corrections to a serial port (radio modem), a TCP host, a listening TCP port or another caster. Optionally pipe them through an external converter program first |
 | **Operations** | Live status of bases (station ID, position from 1005/1006, data rate, message types) and rovers (position, fix, serving base, distance). Users have per-mountpoint access and connection limits. Changes apply live without dropping unaffected connections. Headless/systemd mode |
@@ -37,7 +39,7 @@ To use serial ports (radios, receivers), add yourself to the `dialout` group onc
 sudo usermod -aG dialout $USER
 ```
 
-Running from the source tree also works: `pip install PySide6 pyserial`, then `python3 -m castor`.
+Running from the source tree also works: `pip install PySide6 pyserial numpy`, then `python3 -m castor`.
 
 ## Quick start
 
@@ -59,13 +61,60 @@ Change them.
 * **iMAX**: works out of the box.  The caster picks the nearest base for each rover and keeps it
   until the rover moves more than *“switch only if closer by”* km nearer to another base, the base
   goes offline, or the rover leaves the maximum distance.
-* **MAC and VRS** need a network processing engine.  Generating true MAC correction differences
-  or a virtual base means solving the whole network's ambiguities and atmosphere in real time.
-  That is the job of software such as Leica GNSS Spider, Trimble Pivot, GNSMART or Alberding.
-  Castor is the caster in front of that engine: it handles your users, opens one engine
-  connection per rover, forwards the rover's GGA, relays the stream back and keeps rovers working
-  on the nearest base if the engine fails.  Without an engine configured, MAC/VRS mountpoints
-  behave like iMAX (nearest base), and the GUI says so.
+* **MAC** works with the built-in engine (below), or with an external engine.
+* **VRS** needs an external network processing engine (Leica GNSS Spider, Trimble Pivot,
+  GNSMART, Alberding …).  Castor is the caster in front of that engine: it handles your users,
+  opens one engine connection per rover, forwards the rover's GGA, relays the stream back and
+  keeps rovers working on the nearest base if the engine fails.  Without an engine, VRS
+  mountpoints behave like iMAX (nearest base), and the GUI says so.
+
+### Built-in MAC engine
+
+The engine follows the Master-Auxiliary Concept published by H.-J. Euler, C. R. Keenan,
+B. E. Zebhauser and G. Wübbena, *Study of a Simplified Approach in Utilizing Information from
+Permanent Reference Station Arrays*, ION GPS 2001, and the RTCM 3 network RTK messages built on it.
+
+For every pair of bases up to *max baseline length* apart it:
+
+1. decodes the bases' GPS code and carrier phase (MSM4–7 or 1004) and ephemerides (1019);
+2. fixes the widelane ambiguities from the Melbourne-Wübbena combination;
+3. runs a Kalman filter on the ionosphere-free combination (relative zenith troposphere,
+   a check of the relative base coordinates, and float ambiguities) and fixes the narrowlane
+   ambiguities with LAMBDA, accepting only a validated fix (ratio test, success rate,
+   residual monitoring);
+4. turns the fixed phase into the dispersive (ionosphere) and non-dispersive (troposphere,
+   orbit) correction differences.
+
+Each rover on the mountpoint gets its nearest base as the master (its full observation
+stream) plus RTCM 1014 (auxiliary positions) and 1017 (combined correction differences) for
+the nearest *auxiliary stations per rover* bases whose baseline is fixed.  The **MAC network**
+tab shows every baseline: fixed satellites, residual RMS, relative troposphere and a
+coordinate check.
+
+Requirements and limitations:
+
+* **Accurate base coordinates.**  The corrections are only as good as the bases' relative
+  coordinates (1005/1006 or the mountpoint settings).  Use surveyed coordinates and pick
+  *Survey-grade*; with *Approximate* the engine estimates the coordinate error but needs
+  longer to fix.  A coordinate warning in the MAC tab means a base's position is wrong.
+* Each base needs a **unique station ID** and must send **GPS L1 + L2** observations.
+  GPS ephemerides (1019) must come from at least one base, or from another mountpoint
+  selected as *GPS ephemeris source*.
+* **GPS only.**  RTCM MAC messages exist only for GPS and GLONASS, and GLONASS
+  inter-frequency biases between different receiver brands make its network ambiguity
+  resolution unreliable.  The master stream still carries all constellations, so rovers
+  keep using GLONASS, Galileo and BeiDou against the master.
+* Rovers must send GGA and support RTCM 3 MAC (1014–1017).  Rovers that ignore those messages
+  still work as on iMAX.
+* After a start, each baseline needs a few minutes (longer for long baselines or approximate
+  coordinates) before it delivers corrections.  Until then rovers get the master only.
+* The engine was validated against simulated networks with known truth and against real
+  GSI (Japan) reference-station data.  It has not yet been tested against a commercial rover
+  in the field.  The RTCM sign convention of the correction differences is not publicly
+  documented; it is kept in one constant (`CORRECTION_SIGN` in `castor/gnss/mac.py`).
+  Check a real rover's fix before relying on it.
+
+![MAC mountpoint settings](docs/dlg_mac.png)
 
 ## John Deere
 
@@ -105,6 +154,18 @@ python3 tools/simulate_base.py --mount BASE1 --password changeme --lat 44.5 --lo
 The simulator pushes a 1005 position and placeholder observation messages, so you can watch
 mountpoints, iMAX switching and outputs work.
 
+To try the MAC engine, create push mountpoints `MASTER`, `NORTH` and `EAST` with the same
+source password and a MAC network with those three bases, then run:
+
+```bash
+python3 tools/simulate_network.py --password changeme --speed 20
+```
+
+It simulates three GPS reference stations 35–48 km apart, with realistic carrier phase,
+ionosphere, troposphere, orbit errors, noise and cycle slips.  With `--speed 20` the
+baselines fix within a minute.  The simulation covers 3 hours of GPS time (9 minutes at
+`--speed 20`) and then stops.
+
 ## Development
 
 ```bash
@@ -116,7 +177,10 @@ pytest
 ```
 
 The tests run a real caster on a free port with simulated bases, rovers, an engine and outputs.
+The MAC tests check the engine's integers and corrections against simulation truth and against
+real GPS data from GSI stations 0759 and 3040 (RINEX files from the RTKLIB test data, BSD-2).
 
 Layout: `castor/rtcm3.py` (framing, CRC-24Q, 1005/1006/1033), `castor/server.py` (protocol,
 mountpoints, network sessions), `castor/streams.py` (fan-out, filters), `castor/sources.py`,
-`castor/outputs.py`, `castor/gui/`.
+`castor/outputs.py`, `castor/gui/`, `castor/macnet.py` (MAC mountpoints) and `castor/gnss/`
+(ephemerides, observation decoding/encoding, geometry, LAMBDA, the MAC engine, simulator).

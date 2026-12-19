@@ -14,6 +14,7 @@ from . import __version__
 from . import config as C
 from . import rtcm3
 from .geo import Fix, distance_km, find_ggas
+from .macnet import MacNetwork
 from .ntrip_client import open_stream
 from .outputs import OutputRunner
 from .sources import PullSource
@@ -48,6 +49,9 @@ class NetworkMount:
     def __init__(self, cfg: C.Mount, caster: "Caster"):
         self.cfg = cfg
         self.caster = caster
+        self.mac: MacNetwork | None = None
+        if cfg.kind == C.MAC and not cfg.engine_host:
+            self.mac = MacNetwork(cfg, caster)
 
     def members(self) -> list[Stream]:
         out = []
@@ -97,7 +101,8 @@ class NetworkMount:
                 "members": len(self.cfg.members),
                 "online": sum(1 for s in mem if s.online),
                 "engine": f"{self.cfg.engine_host}:{self.cfg.engine_port}/{self.cfg.engine_mount}"
-                          if self.cfg.engine_host else ""}
+                          if self.cfg.engine_host else ("built-in MAC" if self.mac else ""),
+                "baselines": self.mac.snapshot() if self.mac else []}
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +136,10 @@ class ClientSession(QueueSink):
         self._engine_task: asyncio.Task | None = None
         self._engine_ok = False
         self._engine_failed = False
+        self.aux: list[str] = []
+        self.mac_bytes = 0
+        if self.network and self.network.mac:
+            self.network.mac.sessions.add(self)
 
     # --- data path --------------------------------------------------------
     def on_overflow(self) -> None:
@@ -151,10 +160,33 @@ class ClientSession(QueueSink):
         elif stream.closed:
             self.close()
 
+    def push_mac(self, data: bytes) -> None:
+        """Queue MAC network messages (1014/1017) unless the profile excludes them."""
+        if self.filter.allowed is not None and 1017 not in self.filter.allowed:
+            return
+        self.mac_bytes += len(data)
+        self.push(data)
+
+    def _update_aux(self) -> None:
+        mac = self.network.mac if self.network else None
+        if not mac or self.base is None or self.fix is None:
+            self.aux = []
+            return
+        aux = mac.choose_aux(self.base.name, self.fix.lat, self.fix.lon)
+        if aux != self.aux:
+            self.aux = aux
+            log.info("[%s] %s: MAC master %s, auxiliaries %s", self.mount.name, self.peer,
+                     self.base.name, ", ".join(aux) or "none yet")
+        master = f"master {self.base.name} ({self.base_distance:.1f} km)" if self.base_distance is not None \
+            else f"master {self.base.name}"
+        self.status = master + (f", aux {', '.join(aux)}" if aux else ", no aux fixed yet")
+
     def close(self) -> None:
         if self.closed:
             return
         self.closed = True
+        if self.network and self.network.mac:
+            self.network.mac.sessions.discard(self)
         if self.base is not None:
             self.base.unsubscribe(self)
         for st in self.caster.streams.values():
@@ -212,6 +244,7 @@ class ClientSession(QueueSink):
         new, dist = self.network.choose(self.fix, self.base)
         self.base_distance = dist
         if new is self.base:
+            self._update_aux()
             return
         old = self.base
         if old is not None:
@@ -225,6 +258,7 @@ class ClientSession(QueueSink):
         new.subscribe(self)
         prefix = "engine down, fallback " if self.mount.engine_host else ""
         self.status = f"{prefix}master {new.name} ({dist:.1f} km)"
+        self._update_aux()
         log.info("[%s] %s -> master %s at %.1f km%s%s", self.mount.name, self.peer, new.name, dist,
                  f" (was {old.name})" if old else "", f" [{why}]" if why else "")
 
@@ -286,6 +320,8 @@ class ClientSession(QueueSink):
             "base": self.base.name if self.base else "",
             "distance_km": self.base_distance,
             "ntrip2": self.chunked,
+            "aux": list(self.aux),
+            "mac_bytes": self.mac_bytes,
         }
 
 
@@ -344,6 +380,12 @@ class Caster:
         """Give network rovers that are waiting for a base another chance
         (e.g. they connected before any base had reported its position)."""
         while True:
+            for nm in list(self.networks.values()):
+                if nm.mac:
+                    nm.mac.attach()
+            for c in list(self.clients):
+                if c.network and c.network.mac and c.base is not None:
+                    c._update_aux()
             await asyncio.sleep(2)
             for c in list(self.clients):
                 if c.network and c.base is None and c.fix is not None and not c._engine_ok:
@@ -380,7 +422,9 @@ class Caster:
         if not m.enabled:
             return
         if m.is_network:
-            self.networks[m.name] = NetworkMount(m, self)
+            nm = self.networks[m.name] = NetworkMount(m, self)
+            if nm.mac:
+                nm.mac.attach()
             return
         st = Stream(m.name, m.latitude, m.longitude, m.height)
         self.streams[m.name] = st
@@ -390,7 +434,9 @@ class Caster:
             ps.start()
 
     async def _remove_mount(self, name: str) -> None:
-        self.networks.pop(name, None)
+        nm = self.networks.pop(name, None)
+        if nm and nm.mac:
+            nm.mac.close()
         ps = self.pulls.pop(name, None)
         if ps:
             await ps.stop()

@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
         self.tabs.addTab(self._mounts_tab(), "Mountpoints")
         self.tabs.addTab(self._rovers_tab(), "Rovers")
+        self.tabs.addTab(self._mac_tab(), "MAC network")
         self.tabs.addTab(self._users_tab(), "Users")
         self.tabs.addTab(self._outputs_tab(), "Outputs / John Deere")
         self.tabs.addTab(self._log_tab(), "Log")
@@ -194,6 +195,19 @@ class MainWindow(QMainWindow):
                                   ("Add network (iMAX / MAC / VRS)…", lambda: self.edit_mount(new=C.IMAX)),
                                   ("Edit…", self.edit_mount), ("Remove", self.remove_mount), (None, None),
                                   ("Copy connection info", self.copy_conn_info)))
+        return w
+
+    def _mac_tab(self) -> QWidget:
+        w = QWidget(); v = QVBoxLayout(w)
+        lbl = QLabel("Baselines processed by the built-in MAC engine.  A baseline delivers corrections "
+                     "once at least 4 satellites have fixed ambiguities (this usually takes a few minutes "
+                     "after start-up).  ΔZTD is the relative zenith troposphere delay; a coordinate "
+                     "warning means the base coordinates disagree with the GNSS data.")
+        lbl.setWordWrap(True)
+        v.addWidget(lbl)
+        self.mac_table = make_table(["Network", "Baseline", "Length", "Satellites", "WL fixed",
+                                     "Fixed", "RMS", "ΔZTD", "Coordinate check", "Resets", "Updated"])
+        v.addWidget(self.mac_table)
         return w
 
     def _rovers_tab(self) -> QWidget:
@@ -347,7 +361,8 @@ class MainWindow(QMainWindow):
                 n = nets.get(m.name, {})
                 members = ", ".join(m.members)
                 engine = f" + engine {m.engine_host}" if m.engine_host else (
-                    " (nearest-base mode – no engine)" if m.kind != C.IMAX else "")
+                    " + built-in MAC engine" if m.kind == C.MAC else
+                    " (nearest-base mode – no engine)" if m.kind == C.VRS else "")
                 online = n.get("online", 0)
                 status = f"{online}/{len(m.members)} bases online" if running else "stopped"
                 color = (GREEN if online == len(m.members) else AMBER if online else RED) if running else GREY
@@ -392,6 +407,24 @@ class MainWindow(QMainWindow):
             set_row(t, r, [c["peer"], c["user"], c["mount"], c["status"], c["base"], dist, pos,
                            fixq if c["fix_quality"] is not None else "", fmt_bytes(c["bytes_out"]),
                            fmt_age(now - c["connected_at"]), c["agent"]], self.icons[color], c["id"])
+
+        # MAC baselines
+        rows = [(n["name"], b) for n in snap.get("networks", []) for b in n.get("baselines", [])]
+        t = self.mac_table
+        t.setRowCount(len(rows))
+        for r, (net, b) in enumerate(rows):
+            fixed = b["nl_fixed"] >= 4 and b["age"] is not None and b["age"] < 15
+            color = GREEN if fixed else AMBER if b["sats"] else RED
+            if b.get("coord_warning"):
+                color = AMBER
+                check = f"⚠ {b['offset_mm']:.0f} ± {b['offset_sigma_mm']:.0f} mm"
+            else:
+                check = f"ok ({b['offset_mm']:.0f} ± {b['offset_sigma_mm']:.0f} mm)"
+            set_row(t, r, [net, f"{b['a']} – {b['b']}", f"{b['km']:.1f} km", b["sats"], b["wl_fixed"],
+                           b["nl_fixed"], f"{b['rms_mm']:.1f} mm" if b["nl_fixed"] else "",
+                           f"{b['dztd_mm']:+.0f} mm", check, b["resets"],
+                           fmt_age(b["age"]) if b["age"] is not None else "–"],
+                    self.icons[color], (net, b["a"], b["b"]))
 
         # outputs
         outs = {o["name"]: o for o in snap.get("outputs", [])}
