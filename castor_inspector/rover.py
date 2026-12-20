@@ -80,6 +80,7 @@ class SourceStats:
         self.bytes = 0
         self.stations: set[str] = set()
         self.messages: collections.Counter = collections.Counter()
+        self.stream_ids: set[str] = set()     # station ids seen in this source's RTCM
 
     def add(self, pos: nv.BestPos, enu) -> None:
         self.n += 1
@@ -282,7 +283,8 @@ class RoverSession:
             enu = enu_offset(llh_to_ecef(pos.lat, pos.lon, pos.ellipsoidal_height), self.origin)
         label = None
         seg = self.segments[-1] if self.segments else None
-        if seg is not None and seg.end is None and now - seg.start >= self.cfg.settle:
+        if seg is not None and seg.end is None and now - seg.start >= self.cfg.settle \
+                and self._from_segment(pos, seg, now):
             label = seg.source
             st = self.stats[label]
             st.add(pos, enu)
@@ -297,6 +299,17 @@ class RoverSession:
                                  f"{pos.ellipsoidal_height:.4f}", pos.sig_lat, pos.sig_lon, pos.sig_hgt,
                                  pos.diff_age, pos.stn_id, pos.n_used] +
                                 ([f"{v:.4f}" for v in enu] if enu else ["", "", ""]))
+
+    def _from_segment(self, pos: nv.BestPos, seg: Segment, now: float) -> bool:
+        """Is this solution based on the current source's corrections?  After a switch the
+        receiver can keep using the previous base for a while; an RTK solution counts once its
+        base station id is one this source sends (or 30 s after the switch, in case the
+        receiver reports ids differently)."""
+        if nv.quality_of(pos.pos_type) in ("single", "none", "other") or now - seg.start > 30:
+            return True
+        ids = self.stats[seg.source].stream_ids
+        stn = (pos.stn_id or "").strip('"')
+        return not ids or stn in ids
 
     # -- corrections ---------------------------------------------------
     async def _corrections_loop(self) -> None:
@@ -351,7 +364,12 @@ class RoverSession:
                         st.bytes += len(data)
                         self.corr_bytes += len(data)
                         for fr in self.corr_framer.feed(data):
-                            st.messages[rtcm3.message_type(fr)] += 1
+                            mt = rtcm3.message_type(fr)
+                            st.messages[mt] += 1
+                            if mt in (1005, 1006) or 1001 <= mt <= 1012 or 1071 <= mt <= 1137:
+                                sid = rtcm3.station_id_of(fr)
+                                if sid is not None:
+                                    st.stream_ids.add(str(sid))
                         if self.link is not None and self.state == "connected":
                             await self.link.write(data)
                 finally:

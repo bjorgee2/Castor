@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shlex
 import threading
 import time
@@ -164,7 +165,9 @@ class OutputRunner(QueueSink):
                 self.bytes_out += len(data)
 
     async def _run_external(self, send) -> None:
-        args = shlex.split(self.cfg.encoder_command)
+        args = shlex.split(self.cfg.encoder_command, posix=os.name != "nt")
+        if os.name == "nt":   # non-POSIX mode keeps backslashes but also the quotes
+            args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in args]
         self.proc = await asyncio.create_subprocess_exec(
             *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)
