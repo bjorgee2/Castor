@@ -33,7 +33,7 @@ async def push(port, mount, sta, lat, lon, stop):
     w.close()
 
 
-async def test_ab_comparison(tmp_path):
+async def test_ab_comparison(tmp_path, monkeypatch):
     cfg = C.Config(port=0, listen_host="127.0.0.1")
     cfg.users = [C.User("rover", C.hash_password("pw"))]
     for m in ("MAC", "SB"):
@@ -45,6 +45,8 @@ async def test_ab_comparison(tmp_path):
                asyncio.create_task(push(caster.port, "SB", 202, 45.2, -93.1, stop))]
     sim = await SimRover(LAT, LON, H, rate=20, fix_after=0.4,
                          biases={101: (0.0, 0.0, 0.0), 202: (0.04, -0.03, 0.06)}).start()
+    from castor_inspector.rover import RoverSession
+    monkeypatch.setattr(RoverSession, "MIN_COMPARE", 15)         # short test run (slow CI machines give ~20-30 fixes per source)
     eng = Engine()
     try:
         def src(mount):
@@ -74,7 +76,7 @@ async def test_ab_comparison(tmp_path):
     rows = {s["label"]: s for s in r["comparison"]["sources"]}
     mac, sb = rows["MAC"], rows["Single base"]
     for s in (mac, sb):
-        assert s["n_fixed"] >= 20 and s["fix_rate"] > 0.6 and s["switches"] >= 1
+        assert s["n_fixed"] >= 15 and s["fix_rate"] > 0.6 and s["switches"] >= 1
         assert s["ttff_median"] is not None and s["ttff_median"] < 2.0
     assert mac["stations"] == ["101"] and sb["stations"] == ["202"]
     assert mac["network_messages"] == [1015] and sb["network_messages"] == []

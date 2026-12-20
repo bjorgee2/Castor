@@ -130,6 +130,7 @@ def is_full_fix(pos: nv.BestPos) -> bool:
 
 
 class RoverSession:
+    MIN_COMPARE = 30                     # fixed solutions per source before comparing
     def __init__(self, engine, cfg: RoverConfig):
         self.engine, self.cfg = engine, cfg
         self.link = None
@@ -416,7 +417,7 @@ class RoverSession:
                 ref = tuple(statistics.fmean(p[k] for p in allp) for k in range(3))
         rows = [s.summary(ref) for s in self.stats.values()]
         verdict = ""
-        ok = [r for r in rows if r.get("n_fixed", 0) >= 30]
+        ok = [r for r in rows if r.get("n_fixed", 0) >= self.MIN_COMPARE]
         if len(ok) >= 2:
             a, b = ok[0], ok[1]
             dh = math.hypot(a["mean_e"] - b["mean_e"], a["mean_n"] - b["mean_n"])
