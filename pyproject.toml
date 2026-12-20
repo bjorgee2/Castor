@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "castor-ntrip"
 version = "1.0.0"
-description = "Easy to use NTRIP caster with a Linux desktop GUI: single base, iMAX, built-in MAC network RTK and VRS mountpoints, radio/serial outputs"
+description = "Easy to use NTRIP caster with a Linux desktop GUI (single base, iMAX, built-in MAC network RTK and VRS mountpoints, radio/serial outputs) and Castor Inspector, an RTK base station troubleshooting tool"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -13,12 +13,20 @@ dependencies = ["PySide6>=6.5", "pyserial>=3.5", "numpy>=1.22"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-asyncio", "pyrtcm"]
+build = ["pyinstaller>=6", "pillow"]
 
 [project.scripts]
 castor = "castor.__main__:main"
+castor-inspector-cli = "castor_inspector.__main__:main"
+
+[project.gui-scripts]
+castor-inspector = "castor_inspector.gui.app:main"
 
 [tool.setuptools.packages.find]
 include = ["castor*"]
+
+[tool.setuptools.package-data]
+castor_inspector = ["gui/*.svg"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

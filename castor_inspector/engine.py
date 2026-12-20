@@ -501,6 +501,27 @@ class Engine:
                     s.spp.set_reference((s.station.x, s.station.y, s.station.z))
         self.call(go)
 
+    # -- rover -----------------------------------------------------------
+    def start_rover(self, cfg) -> None:
+        from .rover import RoverSession
+
+        def go():
+            if self.rover is not None:
+                self.rover.stop()
+            self.rover = RoverSession(self, cfg)
+            self.rover.start()
+        self.call(go)
+
+    def stop_rover(self) -> None:
+        def go():
+            if self.rover is not None:
+                self.rover.stop()
+        self.call(go)
+
+    def rover_command(self, cmd: str) -> None:
+        if self.rover is not None:
+            self.call(self.rover.send_command, cmd)
+
     def shutdown(self) -> None:
         try:
             self.call(lambda: [self._stop(s) for s in self.sessions.values()], timeout=3)

@@ -1,0 +1,90 @@
+name: Castor Inspector - Windows build
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "castor/**"
+      - "castor_inspector/**"
+      - "packaging/windows/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".github/workflows/inspector-windows.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" georinex
+      - name: Linux libraries for Qt
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q -p no:warnings
+
+  windows-build:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[build]"
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(python -c 'import castor_inspector as c; print(c.__version__)')" >> "$GITHUB_OUTPUT"
+      - name: Icon
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python packaging/windows/make_icon.py
+      - name: PyInstaller
+        run: pyinstaller --noconfirm packaging/windows/castor_inspector.spec
+      - name: Smoke test of the frozen program
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath dist\CastorInspector\CastorInspector.exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { throw "CastorInspector.exe exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\CastorInspector -DestinationPath dist\CastorInspector-${{ steps.ver.outputs.version }}-windows-x64.zip
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /DAppVersion=${{ steps.ver.outputs.version }} packaging\windows\installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CastorInspector-${{ steps.ver.outputs.version }}-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          retention-days: 30

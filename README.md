@@ -5,6 +5,10 @@ rovers from your own base stations, either one base per mountpoint or as a
 network (iMAX, MAC or VRS).  It can also send corrections to radios and serial
 equipment, for example near John Deere receivers.
 
+The repository also contains **Castor Inspector**, a Windows/Linux program for RTK base
+station troubleshooting: signal health, RINEX recording, base coordinate checks and
+NovAtel SMART7 rover tests of MAC against single base.  See [docs/INSPECTOR.md](docs/INSPECTOR.md).
+
 ![Mountpoints](docs/mounts.png)
 ![Rovers](docs/rovers.png)
 ![MAC network](docs/mac.png)
@@ -202,3 +206,5 @@ Layout: `castor/rtcm3.py` (framing, CRC-24Q, 1005/1006/1033), `castor/server.py`
 mountpoints, network sessions), `castor/streams.py` (fan-out, filters), `castor/sources.py`,
 `castor/outputs.py`, `castor/legacy.py` (MSM → 1004/1012), `castor/gui/`, `castor/macnet.py` (MAC mountpoints) and `castor/gnss/`
 (ephemerides, observation decoding/encoding, geometry, LAMBDA, the MAC engine, simulator).
+`castor_inspector/` is the Inspector (engine, quality, survey checks, NTRIP client, NovAtel
+interface, Qt GUI); it uses `castor/gnss/msm.py`, `nav.py`, `rinex3.py`, `signals.py` and `gtime.py`.
