@@ -6,7 +6,8 @@ services:
     container_name: castor
     restart: unless-stopped
     ports:
-      - "2101:2101"
+      - "2101:2101"     # NTRIP: bases and rovers connect here
+      - "8080:8080"     # web admin page (put it behind HTTPS if it leaves your network)
     volumes:
       - castor-data:/data
 volumes:

@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Castor NTRIP caster</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f1,#151815);--card:light-dark(#fff,#20251f);--ink:light-dark(#1b211a,#e9ede6);
+--dim:light-dark(#596356,#a3ad9f);--line:light-dark(#d5dbd1,#363d34);--up:light-dark(#2c7a35,#6cc476);--down:light-dark(#a8481c,#f0935f);
+--warn:light-dark(#8a6a00,#e2c15a)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:22px 18px 60px}h1{font-size:1.5rem;margin:0}h2{font-size:1.05rem;margin:22px 0 8px}
+header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px}header .s{flex:1}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--up);outline:none}
+button.on{background:var(--up);border-color:var(--up);color:var(--bg)}button.main{background:var(--up);border-color:var(--up);color:var(--bg);font-weight:600}
+button.bad{color:var(--down)}button.small{padding:3px 9px;font-size:.875rem}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+input[type=checkbox]{width:auto;margin-right:6px}
+.card{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:14px;margin-bottom:12px}
+table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}.wrap{overflow-x:auto}
+.s{font-size:.875rem;color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+.grid{display:grid;gap:10px 16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+label.f,div.f{display:block}.f>span{display:block;font-size:.875rem;color:var(--dim);margin-bottom:3px}
+.checks{display:flex;flex-wrap:wrap;gap:4px 14px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.list{display:grid;gap:8px}.item{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--card)}
+.item b{min-width:120px}.item .s{flex:1}
+pre{white-space:pre-wrap;font:13px/1.4 ui-monospace,Consolas,monospace;margin:0;max-height:70vh;overflow:auto}
+#msg{position:sticky;top:0;z-index:5}.note{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid}
+.note.ok{border-color:var(--up)}.note.err{border-color:var(--down)}
+#login{max-width:380px;margin:12vh auto}.hidden{display:none}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:900px;width:94vw;padding:18px}
+dialog::backdrop{background:#0008}fieldset{border:1px solid var(--line);border-radius:8px;margin:12px 0;padding:10px 12px}legend{color:var(--dim);font-size:.875rem}
+</style>
+<main>
+  <div id="msg"></div>
+
+  <section id="login" class="hidden">
+    <h1>Castor NTRIP caster</h1>
+    <p class="s" id="loginNote">Sign in to see and change the caster.</p>
+    <form id="loginForm" class="card">
+      <label class="f"><span>Admin password</span><input id="pw" type="password" autocomplete="current-password" required></label>
+      <p><button class="main" type="submit">Sign in</button></p>
+    </form>
+  </section>
+
+  <section id="app" class="hidden">
+    <header>
+      <h1 id="title">Castor NTRIP caster</h1>
+      <span class="s" id="uptime"></span>
+      <button id="logout" class="small">Sign out</button>
+    </header>
+    <nav id="tabs"></nav>
+
+    <div data-tab="Status">
+      <div id="problems"></div>
+      <div class="grid" id="totals"></div>
+      <h2>Bases (mountpoints)</h2><div class="card wrap"><table id="tStreams"></table></div>
+      <h2>Networks</h2><div class="card wrap"><table id="tNets"></table></div>
+      <h2>Rovers connected</h2><div class="card wrap"><table id="tClients"></table></div>
+      <h2>Outputs</h2><div class="card wrap"><table id="tOutputs"></table></div>
+    </div>
+
+    <div data-tab="Mountpoints">
+      <p class="s">A mountpoint is a name a rover asks for. A single base is one reference station; a network (iMAX, MAC, VRS)
+        is built from several single bases. Changes take effect when you press <b>Save changes</b>.</p>
+      <div class="row"><button id="addMount">Add a mountpoint</button><span style="flex:1"></span><button class="main save">Save changes</button></div>
+      <div class="list" id="lMounts" style="margin-top:10px"></div>
+    </div>
+
+    <div data-tab="Users">
+      <p class="s">Rover logins. Give each rover or customer its own login so you can see who is connected.</p>
+      <div class="row"><button id="addUser">Add a user</button><span style="flex:1"></span><button class="main save">Save changes</button></div>
+      <div class="list" id="lUsers" style="margin-top:10px"></div>
+    </div>
+
+    <div data-tab="Outputs">
+      <p class="s">Outputs send one single-base mountpoint's corrections somewhere by themselves: another caster, a TCP
+        address or a radio. A serial port only works if it has been passed into the Docker container.</p>
+      <div class="row"><button id="addOutput">Add an output</button><span style="flex:1"></span><button class="main save">Save changes</button></div>
+      <div class="list" id="lOutputs" style="margin-top:10px"></div>
+    </div>
+
+    <div data-tab="Settings">
+      <div class="card">
+        <h2 style="margin-top:0">Caster</h2>
+        <div class="grid" id="fSettings"></div>
+        <p class="s">The NTRIP port (<span id="ntripPort"></span>) is set by the Docker setup, not here.</p>
+        <p><button class="main save">Save changes</button></p>
+      </div>
+      <form class="card" id="pwForm">
+        <h2 style="margin-top:0">Admin password</h2>
+        <div class="grid">
+          <label class="f"><span>Current password</span><input id="pwCur" type="password" autocomplete="current-password" required></label>
+          <label class="f"><span>New password (8 or more characters)</span><input id="pwNew" type="password" autocomplete="new-password" minlength="8" required></label>
+        </div>
+        <p><button type="submit">Change the admin password</button> <span class="s">Everyone else is signed out.</span></p>
+      </form>
+    </div>
+
+    <div data-tab="Log">
+      <div class="row" style="margin-bottom:8px"><button id="logRefresh" class="small">Refresh</button>
+        <label class="s"><input type="checkbox" id="logFollow" checked>Refresh every 5 seconds</label></div>
+      <div class="card"><pre id="log"></pre></div>
+    </div>
+  </section>
+
+  <dialog id="dlg"><form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle" style="margin-top:0"></h2>
+    <div id="dlgBody"></div>
+    <div class="row" style="margin-top:14px;position:sticky;bottom:-18px;background:var(--bg);padding:10px 0"><button class="main" value="ok" id="dlgOk">Done</button>
+      <button value="cancel" formnovalidate>Cancel</button><span style="flex:1"></span>
+      <button type="button" class="bad" id="dlgDel">Delete</button></div>
+  </form></dialog>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const make = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k !== null && k !== undefined));
+  return e;
+};
+let cfg = null, labels = null, dirty = false, tab = 'Status', logTimer = null, statTimer = null;
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-Castor': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  let j = {};
+  try { j = await r.json(); } catch { }
+  if (r.status === 401 && path !== '/api/login' && path !== '/api/admin-password') { showLogin(); throw new Error('Sign in again.'); }
+  if (!r.ok) { const e = new Error(j.error || r.statusText); e.problems = j.problems; throw e; }
+  return j;
+}
+function note(text, ok = true, problems = []) {
+  const n = make('div', { class: 'note ' + (ok ? 'ok' : 'err') }, make('b', { text }));
+  if (problems && problems.length) n.append(make('ul', {}, ...problems.map(p => make('li', { text: p }))));
+  $('msg').replaceChildren(n);
+  if (ok) setTimeout(() => { if ($('msg').firstChild === n) n.remove(); }, 4000);
+}
+
+// --- sign in ------------------------------------------------------------------
+async function showLogin() {
+  clearInterval(statTimer); clearInterval(logTimer);
+  $('app').classList.add('hidden'); $('login').classList.remove('hidden');
+  try {
+    const s = await (await fetch('/api/session', { cache: 'no-store' })).json();
+    if (!s.setup) {
+      $('loginNote').textContent = 'No admin password has been set yet. On the server, run: docker exec -it castor castor --config /data/config.json --set-admin-password';
+      $('loginForm').classList.add('hidden');
+    }
+  } catch { }
+  $('pw').focus();
+}
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/login', { password: $('pw').value }); $('pw').value = ''; $('msg').replaceChildren(); start(); }
+  catch (err) { note(err.message, false); }
+};
+$('logout').onclick = async () => { await api('POST', '/api/logout', {}).catch(() => { }); showLogin(); };
+
+// --- tabs ---------------------------------------------------------------------
+const TABS = ['Status', 'Mountpoints', 'Users', 'Outputs', 'Settings', 'Log'];
+function drawTabs() {
+  $('tabs').replaceChildren(...TABS.map(t => {
+    const b = make('button', { class: t === tab ? 'on' : '', text: t });
+    b.onclick = () => { tab = t; drawTabs(); };
+    return b;
+  }));
+  for (const d of document.querySelectorAll('[data-tab]')) d.classList.toggle('hidden', d.dataset.tab !== tab);
+  if (tab === 'Log') loadLog();
+}
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+async function start() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  const j = await api('GET', '/api/config');
+  cfg = j.config; labels = j.labels; dirty = false;
+  drawTabs(); drawConfig(); await refresh();
+  clearInterval(statTimer); statTimer = setInterval(refresh, 3000);
+  clearInterval(logTimer); logTimer = setInterval(() => { if (tab === 'Log' && $('logFollow').checked) loadLog(); }, 5000);
+}
+
+// --- status -------------------------------------------------------------------
+const ago = t => { if (!t) return '–'; const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days'; };
+const bytes = n => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? (n / 1e3).toFixed(1) + ' kB' : (n || 0) + ' B';
+const FIX = { 0: 'no fix', 1: 'single', 2: 'DGPS', 4: 'RTK fixed', 5: 'RTK float', 6: 'dead reckoning' };
+function table(el, head, rows, empty) {
+  el.replaceChildren(make('tr', {}, ...head.map(h => make('th', { text: h }))));
+  if (!rows.length) el.append(make('tr', {}, make('td', { colspan: head.length, class: 's', text: empty })));
+  for (const r of rows) el.append(make('tr', {}, ...r.map(c => c instanceof Node ? make('td', {}, c) : make('td', { text: c ?? '' }))));
+}
+const dot = (ok, yes, no) => make('span', { class: ok ? 'up' : 'down', text: ok ? yes : no });
+async function refresh() {
+  let s;
+  try { s = await api('GET', '/api/status'); } catch { return; }
+  $('title').textContent = cfg.caster_name || 'Castor NTRIP caster';
+  $('uptime').textContent = `Port ${s.port} · running ${ago(s.started_at)} · ${s.total_connections} connections since start`;
+  $('ntripPort').textContent = s.port;
+  const pr = s.problems || [];
+  $('problems').replaceChildren(...(pr.length ? [make('div', { class: 'note err' }, make('b', { text: 'The saved configuration has problems:' }), make('ul', {}, ...pr.map(p => make('li', { text: p }))))] : []));
+  const online = s.streams.filter(x => x.online).length;
+  $('totals').replaceChildren(
+    tile('Bases online', `${online} of ${s.streams.length}`, online === s.streams.length),
+    tile('Rovers connected', String(s.clients.length), true),
+    tile('Refused logins', String(s.rejected), !s.rejected));
+  table($('tStreams'), ['Mountpoint', 'State', 'From', 'Last data', 'Rate', 'Station', 'Position', 'Messages', 'CRC errors', 'Rovers'],
+    s.streams.map(x => [make('b', { text: x.name }), dot(x.online, 'online', 'offline'), (x.source || '') + (x.agent ? ' · ' + x.agent : ''),
+      x.online ? ago(x.last_data) + ' ago' : ago(x.last_data), x.online ? Math.round(x.rate_bps) + ' B/s' : '–', x.station_id ?? '–',
+      x.lat == null ? '–' : `${x.lat.toFixed(6)}, ${x.lon.toFixed(6)} (${x.position_from})`,
+      Object.entries(x.messages).map(([k, v]) => `${k}×${v}`).join(' '), x.crc_errors, x.subscribers]), 'No single-base mountpoints.');
+  table($('tNets'), ['Network', 'Kind', 'Bases online', 'Engine', 'Baselines'],
+    s.networks.map(n => [make('b', { text: n.name }), labels.kinds[n.kind] || n.kind, `${n.online} of ${n.members}`, n.engine || 'nearest base',
+      (n.baselines || []).map(b => typeof b === 'string' ? b : Object.entries(b).map(([k, v]) => `${k}: ${typeof v === 'number' ? +v.toFixed(3) : v}`).join(', ')).join(' | ') || '–']),
+    'No network mountpoints.');
+  table($('tClients'), ['User', 'Mountpoint', 'From', 'Receiver', 'Connected', 'Fix', 'Base', 'Sent', 'State', ''],
+    s.clients.map(c => {
+      const b = make('button', { class: 'small bad', text: 'Disconnect' });
+      b.onclick = async () => { if (!confirm(`Disconnect ${c.user || c.peer}? It will usually connect again by itself.`)) return;
+        try { await api('DELETE', '/api/clients/' + c.id); note('Disconnected.'); refresh(); } catch (e) { note(e.message, false); } };
+      return [make('b', { text: c.user || '(no login)' }), c.mount, c.peer, c.agent, ago(c.connected_at),
+        c.fix_quality == null ? 'no GGA' : `${FIX[c.fix_quality] || c.fix_quality}${c.lat != null ? ` at ${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}` : ''}`,
+        c.base ? `${c.base}${c.distance_km != null ? ' (' + c.distance_km.toFixed(1) + ' km)' : ''}${c.aux && c.aux.length ? ' + ' + c.aux.join(', ') : ''}` : '–',
+        bytes(c.bytes_out), c.status, b];
+    }), 'No rovers connected.');
+  table($('tOutputs'), ['Output', 'From', 'Kind', 'State', 'Sent'],
+    s.outputs.map(o => [make('b', { text: o.name }), o.mount + (o.source_online ? '' : ' (offline)'), labels.outputs[o.kind] || o.kind, o.status, bytes(o.bytes_out)]),
+    'No outputs.');
+}
+const tile = (label, value, ok) => make('div', { class: 'card' }, make('div', { class: 's', text: label }), make('div', { style: 'font-size:1.6rem', class: ok ? '' : 'warn', text: value }));
+
+// --- forms --------------------------------------------------------------------
+// [field, label, type, options, show(item)]
+const single = m => m.kind === 'single', net = m => m.kind !== 'single';
+const MOUNT = [
+  ['General', [
+    ['name', 'Name (letters, digits, - _ .)', 'text'], ['description', 'Description', 'text'],
+    ['kind', 'Kind', 'select', () => labels.kinds], ['enabled', 'Turned on', 'check'],
+    ['require_auth', 'Rovers must log in', 'check'], ['profile', 'Messages sent to rovers', 'select', () => labels.profiles],
+    ['custom_messages', 'Custom message list (numbers, commas)', 'ints', null, m => m.profile === 'custom'],
+  ]],
+  ['Where the corrections come from', [
+    ['source', 'Source', 'select', () => labels.sources],
+    ['source_password', 'Source password the base uses', 'password', null, m => m.source === 'push'],
+    ['source_user', 'Source user (NTRIP 2, optional)', 'text', null, m => m.source === 'push'],
+    ['host', 'Host', 'text', null, m => m.source === 'ntrip_pull' || m.source === 'tcp_pull'],
+    ['port', 'Port', 'int', null, m => m.source === 'ntrip_pull' || m.source === 'tcp_pull'],
+    ['remote_mount', 'Mountpoint there', 'text', null, m => m.source === 'ntrip_pull'],
+    ['remote_user', 'User there', 'text', null, m => m.source === 'ntrip_pull'],
+    ['remote_password', 'Password there', 'password', null, m => m.source === 'ntrip_pull'],
+    ['serial_port', 'Serial port (must be passed into Docker)', 'text', null, m => m.source === 'serial'],
+    ['baudrate', 'Baud rate', 'int', null, m => m.source === 'serial'],
+    ['legacy_obs', 'Add 1004/1012 made from MSM (older receivers)', 'check'],
+    ['inject_1033', 'Receiver/antenna text if the base sends no 1033', 'text'],
+  ], single],
+  ['Network', [
+    ['members', 'Bases in this network', 'members'],
+    ['max_distance_km', 'Farthest a rover may be from a base, km (0 = any)', 'num'],
+    ['switch_hysteresis_km', 'Switch base when another is closer by, km', 'num'],
+    ['aux_count', 'Auxiliary bases sent to each rover', 'int', null, m => m.kind === 'mac' && !m.engine_host],
+    ['max_baseline_km', 'Longest base-to-base line processed, km', 'num', null, m => m.kind === 'mac' && !m.engine_host],
+    ['coord_sigma_m', 'How well base coordinates are known, m', 'num', null, m => m.kind === 'mac' && !m.engine_host],
+    ['eph_source', 'Extra mountpoint with GPS orbits (1019)', 'mount', null, m => m.kind === 'mac' && !m.engine_host],
+    ['network_id', 'Network ID', 'int', null, m => m.kind === 'mac'], ['subnetwork_id', 'Subnetwork ID', 'int', null, m => m.kind === 'mac'],
+  ], net],
+  ['External processing engine (leave the host empty to use the built-in one)', [
+    ['engine_host', 'Engine host', 'text'], ['engine_port', 'Engine port', 'int'], ['engine_mount', 'Engine mountpoint', 'text'],
+    ['engine_user', 'Engine user', 'text'], ['engine_password', 'Engine password', 'password'],
+  ], net],
+  ['Sourcetable', [
+    ['format', 'Format', 'text'], ['format_details', 'Format details', 'text'], ['nav_system', 'Satellite systems', 'text'],
+    ['country', 'Country', 'text'], ['network', 'Network name', 'text'],
+    ['latitude', 'Latitude (if the base sends no 1005)', 'num'], ['longitude', 'Longitude', 'num'], ['height', 'Height, m', 'num'],
+  ]],
+];
+const USER = [['Login', [
+  ['username', 'User name', 'text'], ['password', 'Password', 'password'], ['enabled', 'Turned on', 'check'],
+  ['max_connections', 'Most connections at once (0 = any)', 'int'], ['mounts', 'Mountpoints allowed', 'usermounts'],
+]]];
+const OUTPUT = [['Output', [
+  ['name', 'Name', 'text'], ['mount', 'Single-base mountpoint', 'mount1'], ['kind', 'Send to', 'select', () => labels.outputs],
+  ['enabled', 'Turned on', 'check'], ['profile', 'Messages', 'select', () => labels.profiles],
+  ['custom_messages', 'Custom message list', 'ints', null, o => o.profile === 'custom'],
+  ['encoder', 'Format', 'select', () => labels.encoders],
+  ['encoder_command', 'Converter command', 'text', null, o => o.encoder === 'external'],
+  ['serial_port', 'Serial port (must be passed into Docker)', 'text', null, o => o.kind === 'serial'],
+  ['baudrate', 'Baud rate', 'int', null, o => o.kind === 'serial'],
+  ['host', 'Host', 'text', null, o => o.kind === 'tcp_client' || o.kind === 'ntrip_push'],
+  ['port', 'Port', 'int', null, o => o.kind !== 'serial'],
+  ['remote_mount', 'Mountpoint there', 'text', null, o => o.kind === 'ntrip_push'],
+  ['remote_user', 'User there (empty = NTRIP 1)', 'text', null, o => o.kind === 'ntrip_push'],
+  ['remote_password', 'Password there', 'password', null, o => o.kind === 'ntrip_push'],
+  ['note', 'Note', 'text'],
+]]];
+const SETTINGS = [['caster_name', 'Caster name', 'text'], ['operator', 'Operator', 'text'], ['country', 'Country', 'text'],
+  ['max_clients', 'Most rovers at once', 'int']];
+
+function field(item, [key, label, type, opts], redraw) {
+  const group = type === 'members' || type === 'usermounts';
+  const wrap = make(group ? 'div' : 'label', { class: 'f' }, make('span', { text: label }));
+  let inp;
+  const set = v => { item[key] = v; changed(); };
+  if (type === 'check') {
+    inp = make('input', { type: 'checkbox' }); inp.checked = !!item[key]; inp.onchange = () => { set(inp.checked); };
+    return make('label', { class: 'f' }, make('span', { text: '\u00a0' }), make('label', {}, inp, label));
+  }
+  if (type === 'select' || type === 'mount' || type === 'mount1') {
+    const o = type === 'select' ? opts() : Object.fromEntries((type === 'mount' ? [['', '(none)']] : []).concat(
+      cfg.mounts.filter(m => m.kind === 'single' && m.name).map(m => [m.name, m.name])));
+    inp = make('select', {}, ...Object.entries(o).map(([v, t]) => { const op = make('option', { value: v, text: t }); if (v === item[key]) op.selected = true; return op; }));
+    inp.onchange = () => { set(inp.value); redraw(); };
+  } else if (type === 'members' || type === 'usermounts') {
+    const names = cfg.mounts.filter(m => m.name && (type === 'usermounts' || m.kind === 'single')).map(m => m.name);
+    if (type === 'usermounts') names.unshift('*');
+    const box = make('div', { class: 'checks' });
+    for (const n of names) {
+      const c = make('input', { type: 'checkbox' }); c.checked = (item[key] || []).includes(n);
+      c.onchange = () => { const s = new Set(item[key] || []); c.checked ? s.add(n) : s.delete(n); set([...s]); };
+      box.append(make('label', {}, c, n === '*' ? 'All mountpoints' : n));
+    }
+    if (!names.length) box.append(make('span', { class: 's', text: 'Add single-base mountpoints first.' }));
+    wrap.append(box); return wrap;
+  } else if (type === 'password') {
+    const has = item['has_' + key];
+    inp = make('input', { type: 'password', autocomplete: 'new-password', placeholder: has ? 'saved; type to change' : 'not set' });
+    inp.value = item[key] || '';
+    inp.oninput = () => { item[key] = inp.value; delete item['clear_' + key]; changed(); };
+    wrap.append(inp);
+    if (has) { const c = make('button', { type: 'button', class: 'small', text: 'Remove' });
+      c.onclick = () => { item['clear_' + key] = true; item[key] = ''; item['has_' + key] = false; inp.value = ''; inp.placeholder = 'removed when saved'; changed(); };
+      wrap.append(c); }
+    return wrap;
+  } else {
+    inp = make('input', { type: 'text', inputmode: type === 'text' ? 'text' : 'decimal' });
+    inp.value = type === 'ints' ? (item[key] || []).join(', ') : (item[key] ?? '');
+    inp.oninput = () => {
+      const v = inp.value.trim();
+      if (type === 'int') set(v === '' ? 0 : parseInt(v, 10) || 0);
+      else if (type === 'num') set(v === '' ? 0 : parseFloat(v) || 0);
+      else if (type === 'ints') set(v.split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite));
+      else set(inp.value);
+    };
+  }
+  wrap.append(inp); return wrap;
+}
+function form(item, spec, host) {
+  const draw = () => {
+    host.replaceChildren();
+    for (const [title, fields, show] of spec) {
+      if (show && !show(item)) continue;
+      const g = make('div', { class: 'grid' });
+      for (const f of fields) if (!f[4] || f[4](item)) g.append(field(item, f, draw));
+      host.append(make('fieldset', {}, make('legend', { text: title }), g));
+    }
+  };
+  draw();
+}
+function setDirty(v) { dirty = v; for (const b of document.querySelectorAll('.save')) b.textContent = v ? 'Save changes (not saved yet)' : 'Save changes'; }
+const changed = () => setDirty(true);
+
+function edit(kind, list, index) {
+  const isNew = index < 0;
+  const key = kind === 'user' ? 'username' : 'name';
+  const item = isNew ? structuredClone(labels.defaults[kind]) : structuredClone(list[index]);
+  if (!isNew && item._orig === undefined) item._orig = item[key];
+  if (kind === 'user' && isNew) item.mounts = ['*'];
+  if (kind === 'output' && isNew) item.mount = (cfg.mounts.find(m => m.kind === 'single') || {}).name || '';
+  const before = dirty;
+  $('dlgTitle').textContent = isNew ? `New ${kind === 'mount' ? 'mountpoint' : kind}` : `${item[key]}`;
+  form(item, { mount: MOUNT, user: USER, output: OUTPUT }[kind], $('dlgBody'));
+  $('dlgDel').classList.toggle('hidden', isNew);
+  $('dlgDel').onclick = () => {
+    if (!confirm(`Delete ${item[key]}? It is gone once you save.`)) return;
+    list.splice(index, 1); $('dlg').close('deleted'); setDirty(true); drawConfig();
+  };
+  $('dlg').onclose = () => {
+    const how = $('dlg').returnValue;
+    if (how === 'deleted') return;
+    if (how !== 'ok') { setDirty(before); drawConfig(); return; }
+    if (!String(item[key] || '').trim()) { setDirty(before); note('Give it a name. Nothing was kept.', false); return; }
+    if (isNew) list.push(item); else list[index] = item;
+    changed(); drawConfig();
+  };
+  $('dlg').returnValue = ''; $('dlg').showModal();
+}
+function drawConfig() {
+  const row = (title, sub, ok, onclick) => {
+    const r = make('div', { class: 'item' }, make('b', { text: title }), make('span', { class: 's', text: sub }),
+      make('span', { class: ok ? 'up s' : 's', text: ok ? 'on' : 'off' }), make('button', { class: 'small', text: 'Edit' }));
+    r.querySelector('button').onclick = onclick; return r;
+  };
+  $('lMounts').replaceChildren(...cfg.mounts.map((m, i) => row(m.name, `${labels.kinds[m.kind]} · ${m.kind === 'single' ? labels.sources[m.source] : (m.members || []).join(', ') || 'no bases'}${m.description ? ' · ' + m.description : ''}`, m.enabled, () => edit('mount', cfg.mounts, i))));
+  if (!cfg.mounts.length) $('lMounts').append(make('p', { class: 's', text: 'No mountpoints yet.' }));
+  $('lUsers').replaceChildren(...cfg.users.map((u, i) => row(u.username, (u.mounts || []).includes('*') ? 'all mountpoints' : (u.mounts || []).join(', ') || 'no mountpoints', u.enabled, () => edit('user', cfg.users, i))));
+  if (!cfg.users.length) $('lUsers').append(make('p', { class: 's', text: 'No users yet. Rovers can only use mountpoints that don\'t require a login.' }));
+  $('lOutputs').replaceChildren(...cfg.outputs.map((o, i) => row(o.name, `${o.mount} → ${labels.outputs[o.kind]}${o.note ? ' · ' + o.note : ''}`, o.enabled, () => edit('output', cfg.outputs, i))));
+  if (!cfg.outputs.length) $('lOutputs').append(make('p', { class: 's', text: 'No outputs.' }));
+  const g = $('fSettings'); g.replaceChildren(...SETTINGS.map(f => field(cfg, f, () => { })));
+}
+for (const [id, kind, list] of [['addMount', 'mount', () => cfg.mounts], ['addUser', 'user', () => cfg.users], ['addOutput', 'output', () => cfg.outputs]])
+  $(id).onclick = () => edit(kind, list(), -1);
+for (const b of document.querySelectorAll('.save')) b.onclick = async () => {
+  try {
+    const j = await api('PUT', '/api/config', { config: cfg });
+    cfg = j.config; setDirty(false);
+    drawConfig(); note('Saved. The caster is using it now.'); refresh();
+  } catch (e) { note(e.message, false, e.problems); }
+};
+$('pwForm').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/admin-password', { current: $('pwCur').value, new: $('pwNew').value });
+    $('pwCur').value = $('pwNew').value = ''; note('The admin password has been changed.'); }
+  catch (err) { note(err.message, false); }
+};
+
+// --- log ----------------------------------------------------------------------
+async function loadLog() {
+  try { const j = await api('GET', '/api/log'); const pre = $('log');
+    const end = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = j.lines.map(l => l[1]).join('\n') || 'Nothing logged yet.';
+    if (end) pre.scrollTop = pre.scrollHeight; } catch { }
+}
+$('logRefresh').onclick = loadLog;
+
+fetch('/api/session', { cache: 'no-store' }).then(r => r.json()).then(s => s.signed_in ? start() : showLogin()).catch(() => showLogin());
+</script>
+</html>

@@ -198,6 +198,7 @@ class Config:
     port: int = 2101
     max_clients: int = 500
     log_file: str = ""
+    admin_password: str = ""      # pbkdf2 hash for the web admin page (castor --set-admin-password)
     users: list[User] = field(default_factory=list)
     mounts: list[Mount] = field(default_factory=list)
     outputs: list[Output] = field(default_factory=list)

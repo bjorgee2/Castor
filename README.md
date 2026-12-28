@@ -167,6 +167,38 @@ castor --headless --config /etc/castor/config.json
 writes `~/.config/castor/config.json`.  Passwords that rovers or bases use to log in are
 stored as PBKDF2 hashes.
 
+### Web admin page
+
+A server without a screen can be run from a browser instead of the desktop GUI: live status of
+bases, networks, rovers and outputs, editing of mountpoints, users and outputs, and the log.
+
+1. Set the page's password (asked for twice, not shown). It works at once:
+
+   ```bash
+   castor --config /etc/castor/config.json --set-admin-password
+   ```
+
+2. Start the caster with the page: `castor --headless --config /etc/castor/config.json --web-port 8080`
+   (or set `CASTOR_WEB_PORT=8080`).
+3. Open `http://SERVER:8080/` and sign in.
+
+*Tested:* sign-in, wrong passwords (10 wrong in 5 minutes locks that address out for 5 minutes),
+adding a network and a user, renaming a base without losing its password, and a broken
+configuration being refused. Passwords are never sent to the browser. The page itself has no
+HTTPS: put it behind a proxy that has (Caddy, nginx) before it leaves your own network.
+
+### Docker
+
+```bash
+docker compose up -d --build
+docker exec -it castor castor --config /data/config.json --set-admin-password
+```
+
+NTRIP is on port 2101 and the web page on 8080. The first start writes a default configuration
+to the `castor-data` volume: rover login `rover`/`rover`, and mountpoint `BASE1` with source
+password `changeme`. Change both in the web page. A serial receiver or radio only works if its
+device is passed into the container (`devices:` in the compose file).
+
 ## Trying it without hardware
 
 ```bash

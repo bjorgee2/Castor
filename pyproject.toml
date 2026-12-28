@@ -26,6 +26,7 @@ castor-inspector = "castor_inspector.gui.app:main"
 include = ["castor*"]
 
 [tool.setuptools.package-data]
+castor = ["web.html"]
 castor_inspector = ["gui/*.svg"]
 
 [tool.pytest.ini_options]
