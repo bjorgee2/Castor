@@ -1,0 +1,13 @@
+# docker compose up -d --build      (config and logs live in the castor-data volume)
+services:
+  castor:
+    build: .
+    image: castor:latest
+    container_name: castor
+    restart: unless-stopped
+    ports:
+      - "2101:2101"
+    volumes:
+      - castor-data:/data
+volumes:
+  castor-data:
